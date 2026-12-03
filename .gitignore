@@ -1,0 +1,11 @@
+# 테스트용 음악 (용량이 크고 음원 라이선스 문제 — 각자 mp3를 넣어서 쓰기)
+test-audio/
+
+# 에디터·OS·도구 임시 파일
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log

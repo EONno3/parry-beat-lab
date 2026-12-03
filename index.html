@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parry Beat Lab</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="mode-ai">
+  <!-- ───────── 상단 바: 모드 · 음악 · 재생 · 파일 ───────── -->
+  <header class="topbar">
+    <div class="brand" title="Parry Beat Lab"><span class="logo">◆</span><span class="brand-text">Parry Beat Lab</span></div>
+    <div class="mode-seg" id="modeSeg">
+      <button data-mode="ai" title="몬스터가 거리·상황을 보고 패턴을 골라 박에 맞춰 공격 (필드 몹·보스 AI)">⚔ 몬스터 AI</button>
+      <button data-mode="chart" title="곡 전체에 정해진 채보 (보스 연출 구간용)">🎼 고정 채보</button>
+    </div>
+    <button id="btnOpen" class="btn">🎵 음악 열기</button>
+    <input type="file" id="fileAudio" accept="audio/*,.mp3,.wav,.ogg" hidden>
+    <div class="song-chip" id="songChip"><span class="muted">음악 없음</span></div>
+
+    <div class="transport">
+      <button id="btnStop" class="icon-btn" title="처음으로 / 반복 구간 시작으로 (Home)">⏮</button>
+      <button id="btnPlay" class="play-btn" title="재생 / 일시정지 (Enter)">▶</button>
+      <div class="clock">
+        <span id="timeLabel">0:00.000</span>
+        <span id="beatLabel">-</span>
+      </div>
+      <select id="selRate" class="compact" title="재생 속도 (느리게 연습)">
+        <option value="1">1.0×</option>
+        <option value="0.75">0.75×</option>
+        <option value="0.5">0.5×</option>
+        <option value="0.25">0.25×</option>
+      </select>
+    </div>
+    <label class="toggle" title="박마다 딸깍 소리 (박자 확인용)"><input type="checkbox" id="chkMetro"><span>메트로놈</span></label>
+
+    <div class="spacer"></div>
+
+    <button id="btnHelp" class="btn ghost" title="조작법 · 단축키 (?)">⌨ 단축키</button>
+    <div class="menu">
+      <button id="btnFile" class="btn">파일 ▾</button>
+      <div class="menu-pop" id="fileMenu" hidden>
+        <button id="btnSave">💾 프로젝트 저장<kbd>Ctrl+S</kbd></button>
+        <button id="btnLoad">📂 프로젝트 불러오기</button>
+        <hr>
+        <button id="btnExportMonster">⬇ 몬스터 데이터<small>monster.json · 유니티 JsonUtility로 바로 읽힘</small></button>
+        <button id="btnExportCs">⬇ 유니티 C# 클래스<small>MonsterPatternData.cs · 위 json을 읽는 [Serializable] 클래스</small></button>
+        <button id="btnExportGuide">⬇ AI 작성 가이드<small>monster-pattern-guide.md · 개발용 AI가 읽고 패턴을 만들 자료</small></button>
+        <button id="btnExportAll">⬇ 셋 다 한 번에</button>
+        <hr>
+        <button id="btnExportChart">⬇ 채보 내보내기<small>chart.json · 고정 채보</small></button>
+        <button id="btnExportAnalysis">⬇ 곡 분석 내보내기<small>analysis.json · 박자·타격 지점</small></button>
+      </div>
+    </div>
+    <input type="file" id="fileProject" accept=".json,application/json" hidden>
+    <button id="btnExportQuick" class="btn accent" title="유니티용으로 내보내기">⬇ 내보내기</button>
+  </header>
+
+  <main class="layout">
+    <!-- ───────── 왼쪽: 테스트 화면 → 테스트 바 → 편집 바 → 패턴 편집기 ───────── -->
+    <section class="stage">
+      <div class="game-wrap">
+        <canvas id="gameCanvas"></canvas>
+      </div>
+
+      <!-- 테스트 바: 무기 · 무대 · 소환 · 관전 -->
+      <div class="testbar">
+        <span class="tb-label">무기</span>
+        <div class="weapon-seg" id="weaponSeg" title="플레이어 무기 (재생 중 1~4 키로도 바꿔요)"></div>
+        <div class="sep"></div>
+        <label class="mini ai-only" title="필드 = 넓은 맵을 걸어가며 탐색 / 보스 방 = 잠긴 방">무대
+          <select id="selStage" class="compact">
+            <option value="field">필드</option>
+            <option value="arena">보스 방</option>
+          </select>
+        </label>
+        <label class="toggle ai-only" title="발판이 있는 맵 — 점프로 피하기·발판 위로 피신을 테스트"><input type="checkbox" id="chkPlatforms"><span>발판</span></label>
+        <button id="btnRespawn" class="btn ghost ai-only" title="몬스터를 처음 상태로 다시 소환 (R)">↺ 다시 소환</button>
+        <label class="toggle" title="봇이 대신 패링·이동·공격 (패턴 구경용)"><input type="checkbox" id="chkAuto"><span>자동 플레이</span></label>
+        <div class="spacer"></div>
+        <a href="#" class="small" data-goto="player" title="판정 방식 보기">패링 판정이란?</a>
+      </div>
+
+      <div class="splitter" id="splitter" title="위아래로 끌어서 테스트 화면 / 패턴 편집기 크기 조절 · 더블클릭: 편집기 크게↔작게"><span></span></div>
+
+      <div class="editbar">
+        <div class="tools" id="toolButtons"></div>
+        <label class="mini" title="노트가 붙는 박 간격"><span class="lbl">스냅</span> <select id="selSnap" class="compact"></select></label>
+        <div class="sep"></div>
+        <button id="btnUndo" class="icon-btn" title="되돌리기 (Ctrl+Z)">↶</button>
+        <button id="btnRedo" class="icon-btn" title="다시 실행 (Ctrl+Y)">↷</button>
+        <button id="btnDupNote" class="icon-btn" title="복제 (Ctrl+D) — 선택한 노트, 노트를 안 골랐으면 패턴">⧉</button>
+        <button id="btnDelNote" class="icon-btn del-btn" title="삭제 (Del) — 선택한 노트, 노트를 안 골랐으면 패턴">🗑</button>
+        <div class="spacer"></div>
+        <span id="warnBadge" class="badge" hidden></span>
+        <div class="gen-quick">
+          <button id="btnGenerate" class="btn primary" title="음악에 맞춰 패턴 자동 생성">⚡<span class="gl"> 자동</span> 생성</button>
+          <button id="btnGenMenu" class="icon-btn gen-caret" title="생성 설정 — 난이도 · 시드 · 빈 칸만 채우기 · 세부 성향">설정 ▾</button>
+          <button id="btnSeed" class="icon-btn" title="다른 버전으로 다시 생성">🎲</button>
+        </div>
+      </div>
+
+      <div class="movebar ai-only" id="movebar"></div>
+      <div class="move-wrap ai-only"><canvas id="moveCanvas"></canvas></div>
+      <div class="timeline-wrap chart-only"><canvas id="timelineCanvas"></canvas></div>
+      <div class="hintbar" id="hintbar"></div>
+      <div id="welcome" class="welcome">
+        <div class="welcome-card">
+          <div class="welcome-logo">◆</div>
+          <h1>BGM 박자에 맞춰 싸우는 몬스터 만들기</h1>
+          <ol>
+            <li><b>음악 열기</b> — BPM과 타격 지점을 자동으로 분석해요</li>
+            <li><b>몬스터</b> 탭에서 등급 · 크기(소/중/대) · 지상/비행 · 공격 방식을 고르고</li>
+            <li><b>⚡ 패턴 생성</b> — 곡 리듬으로 <b>거리별(가까이·중간·멀리)</b> 패턴과 <b>상황별</b>(점프·발판 위·등 뒤·막힌 직후·체력 낮음) 패턴을 만들어요</li>
+            <li><b>Enter</b>로 재생 → 몬스터가 거리·상황을 보고 패턴을 골라 박에 맞춰 공격 · <b>J</b> 패링 · <b>Space</b> 점프(발판)</li>
+            <li><b>파일 → 셋 다 한 번에</b>: 유니티용 json + C# 클래스 + AI 작성 가이드</li>
+          </ol>
+          <button id="btnOpen2" class="btn primary big">🎵 음악 열기</button>
+          <div class="muted small">또는 mp3 파일을 이 창에 끌어다 놓기 · <a href="#" id="welcomeHelp">단축키 보기</a></div>
+        </div>
+      </div>
+    <div id="genPop" class="gen-pop" hidden>
+      <div class="gp-head"><b><span class="ai-only">⚡ 패턴 자동 생성</span><span class="chart-only">⚡ 채보 자동 생성</span></b><button id="genPopClose" class="icon-btn" title="닫기 (Esc)">✕</button></div>
+      <div class="grid2">
+        <label>난이도 <select id="genDiff"></select></label>
+        <label>시드 <span class="seed"><input type="number" id="genSeed" min="1" step="1" title="같은 시드면 항상 같은 결과"></span></label>
+      </div>
+      <label class="check ai-only"><input type="checkbox" id="genKeepMoves"> 직접 만든 패턴은 남기기</label>
+      <label class="range-label chart-only">노트 밀도 <b id="genDensityVal"></b><input type="range" id="genDensity" min="0.4" max="1.6" step="0.1"></label>
+      <div class="grid2 chart-only">
+        <label>범위
+          <select id="genRange">
+            <option value="all">곡 전체</option>
+            <option value="view">지금 보이는 구간</option>
+            <option value="loop">반복 구간</option>
+          </select>
+        </label>
+        <label class="check checkpad"><input type="checkbox" id="genKeep"> 직접 찍은 노트 유지</label>
+      </div>
+      <div class="gen-btns">
+        <button id="btnGenerate2" class="btn primary" title="곡 리듬 + 몬스터 종류(등급·크기·이동·공격 방식)에 맞춰 패턴을 새로 만들어요">⚡ 패턴 생성</button>
+        <button id="btnFillSets" class="btn ai-only" title="지금 패턴은 그대로 두고, 비어 있는 거리 구간·상황 패턴만 채워요">＋ 빈 칸만 채우기</button>
+      </div>
+      <div class="note small ai-only">등급·크기·지상/비행·공격 방식은 <a href="#" data-goto="monster">몬스터 탭</a>에서 고르면 생성 결과가 거기에 맞춰져요.</div>
+      <details class="fold sub-fold ai-only">
+        <summary>세부 성향 <span class="muted small">빈도 · 비율 · 노트 종류</span></summary>
+        <label class="range-label" id="genMeleeRow">근거리 비율 <b id="genMeleeVal"></b><input type="range" id="genMelee" min="0.2" max="0.8" step="0.05"></label>
+        <label class="range-label">공격 빈도 (공격성) <b id="genAggrVal"></b><input type="range" id="genAggr" min="0.1" max="1" step="0.05"></label>
+        <div class="small muted">사용할 공격 종류</div>
+        <div class="typechecks" id="genTypes"></div>
+      </details>
+      <div id="genResult" class="result"></div>
+    </div>
+      <div id="dropOverlay" class="drop-overlay" hidden><div>여기에 놓으면 불러와요<br><small>mp3 · wav · 프로젝트 json</small></div></div>
+    </section>
+
+    <!-- ───────── 오른쪽: 탭 4개 ───────── -->
+    <aside class="sidebar">
+      <nav class="tabs">
+        <button data-tab="pattern" class="active" id="tabPatternBtn" title="패턴 세트 · 패턴/노트 편집 · 자동 생성">패턴</button>
+        <button data-tab="monster" title="등급 · 크기 · 이동 · 공격 방식 · 스탯">몬스터</button>
+        <button data-tab="test" class="ai-only" id="tabTestBtn" title="무기별 대결 · 소환 · 전투 분석">테스트</button>
+        <button data-tab="settings" title="박자(BPM) · 패링 판정 · 무기 · 표시">설정</button>
+      </nav>
+
+      <!-- 패턴 -->
+      <div class="tab-body" data-tab="pattern">
+        <section class="card ai-only mp-card">
+          <div id="moveProps"></div>
+        </section>
+
+        <section class="card" id="noteCard">
+          <div id="noteProps"></div>
+        </section>
+        <section class="card ai-only">
+          <h3>세트 점검 <span class="muted small">거리·상황마다 쓸 패턴이 있나</span></h3>
+          <div id="setOverview" class="set-overview"></div>
+        </section>
+
+
+        <section class="card chart-only">
+          <h3>검증<button id="btnValidate" class="link-btn" title="몬스터가 실제로 소화할 수 있는지 다시 검사">다시 검증</button></h3>
+          <div id="valSummary" class="small muted">음악을 불러오면 자동으로 검사해요</div>
+          <div id="warnList" class="warn-list"></div>
+        </section>
+
+        <section class="card chart-only">
+          <h3>채보 요약</h3>
+          <div id="patternStats"></div>
+          <div class="btnrow"><button id="btnClearNotes" class="btn ghost danger">노트 모두 지우기</button></div>
+        </section>
+      </div>
+
+      <!-- 몬스터 -->
+      <div class="tab-body" data-tab="monster" hidden>
+        <section class="card">
+          <h3>프리셋</h3>
+          <div class="preset-row">
+            <select id="selPreset"></select>
+            <button id="btnPresetSave" class="btn" title="현재 스탯과 패턴을 이름으로 저장">저장</button>
+            <button id="btnPresetDel" class="btn ghost" title="선택한 내 프리셋 삭제">삭제</button>
+          </div>
+        </section>
+        <section class="card">
+          <h3>종류 <span class="muted small" id="kindSummary"></span></h3>
+          <div class="kind-grid">
+            <span class="kind-k">등급</span><div class="tier-seg" id="tierButtons"></div>
+            <span class="kind-k">크기</span><div class="tier-seg size-seg" id="sizeButtons"></div>
+            <span class="kind-k">이동</span><div class="tier-seg loco-seg" id="locoButtons"></div>
+            <span class="kind-k">공격</span>
+            <div class="tier-seg style-seg" id="styleButtons">
+              <button data-style="melee">⚔ 근접만</button>
+              <button data-style="ranged">🏹 투사체만</button>
+              <button data-style="mixed">혼합</button>
+            </div>
+          </div>
+          <details class="kind-help">
+            <summary>고른 종류 설명</summary>
+            <div id="tierDesc" class="small muted seg-desc"></div>
+            <div id="sizeDesc" class="small muted seg-desc"></div>
+            <div id="styleDesc" class="small muted seg-desc"></div>
+          </details>
+        </section>
+        <section class="card">
+          <h3>스탯 <span class="muted small">시간은 박 단위 · 제목 눌러 펼치기</span></h3>
+          <div id="monsterFields"></div>
+          <div id="monsterInfo" class="info"></div>
+          <button id="btnApplyTravel" hidden></button>
+        </section>
+      </div>
+
+      <!-- 테스트 (몬스터 AI) -->
+      <div class="tab-body" data-tab="test" hidden>
+        <section class="card">
+          <h3 title="같은 무대에서 봇이 무기 4종으로 각각 싸워 봐요. 봇은 사람처럼 가끔 패링을 놓치고, 등 뒤 공격·도끼 휘두르는 중엔 못 막아요. 발판에 올라가거나 점프로 하단 공격을 피하기도 해요.">무기별 대결 <span class="muted small">봇이 무기 4종으로 싸움</span><button id="btnSimulate" class="link-btn" title="지금 설정으로 다시 돌려보기">다시 돌리기</button></h3>
+          <label class="inline-num" title="봇이 앞에서 오는 공격을 패링하는 확률">봇 패링 성공률 <input type="number" id="inBotSkill" min="0.3" max="1" step="0.05"> <span class="muted">(0.85 = 보통 실력)</span></label>
+          <div id="vsResult" class="vs-result"></div>
+        </section>
+
+        <section class="card">
+          <h3>무대와 소환</h3>
+          <div class="grid2 field-only">
+            <label title="유니티 카메라에 보이는 가로 폭에 맞추세요">화면 폭 (m)<input type="number" id="inViewW" min="8" max="60" step="1"></label>
+            <label>필드 길이 (m)<input type="number" id="inFieldLen" min="30" max="200" step="5"></label>
+          </div>
+          <div class="small muted"><span class="field-only">나올 몬스터와 위치 (플레이어는 3m에서 시작 · 최대 3마리)</span><span class="arena-only">같이 나올 몬스터 (최대 3마리)</span></div>
+          <div id="spawnSlots" class="spawn-slots"></div>
+          <label class="check"><input type="checkbox" id="chkPilot"> 자동 플레이일 때 봇이 걸어가며 공격도 하기</label>
+        </section>
+
+        <section class="card">
+          <h3>전투 분석 <span class="muted small">편집 중인 몬스터 기준</span></h3>
+          <div id="simResult" class="sim-result"></div>
+        </section>
+      </div>
+
+      <!-- 설정: 박자 · 판정 · 무기 · 표시 (접이식) -->
+      <div class="tab-body" data-tab="settings" hidden>
+        <details class="card fold" data-fold="tempo" open>
+          <summary>박자 <span class="muted small" id="songName">음악 없음</span></summary>
+          <div id="tempoCands" class="cands small"></div>
+          <div class="grid2">
+            <label>BPM <input type="number" id="inBpm" step="0.01" min="30" max="400"></label>
+            <label>첫 박 위치 (ms) <input type="number" id="inOffset" step="1"></label>
+          </div>
+          <div class="btnrow seg-row">
+            <button data-nudge="-10">−10ms</button>
+            <button data-nudge="-1">−1</button>
+            <button data-nudge="1">+1</button>
+            <button data-nudge="10">+10ms</button>
+          </div>
+          <div class="btnrow seg-row">
+            <button id="btnHalf" title="BPM 절반 (노트 시각은 유지)">BPM ÷2</button>
+            <button id="btnDouble" title="BPM 두 배 (노트 시각은 유지)">BPM ×2</button>
+            <button id="btnDownbeat" title="마디 시작 박을 한 칸 뒤로">마디 시작 →</button>
+          </div>
+          <div class="grid2">
+            <label>마디당 박 <select id="selBpb"><option value="3">3박</option><option value="4">4박</option></select></label>
+            <label>탭 템포 (T키 연타)
+              <span class="seed"><input id="tapBpm" readonly value="-"><button id="btnTapApply" class="btn" disabled>적용</button></span>
+            </label>
+          </div>
+          <div class="btnrow"><button id="btnReanalyze" class="btn ghost">자동 분석 값으로 되돌리기</button></div>
+          <div class="note small">상단 <b>메트로놈</b>을 켜고 들어보며 박이 어긋나면 ms 버튼으로 맞추세요.</div>
+        </details>
+
+        <details class="card fold" data-fold="player">
+          <summary>패링 판정</summary>
+          <ol class="judge-steps">
+            <li>플레이어 앞의 밝은 상자가 <b>무기 범위</b>예요. <b>내 공격이 맞는 곳 = 패링하는 곳</b>. 맨 앞 실선이 <b>판정선</b>.</li>
+            <li>공격이 오면 닿을 지점에 <b>세로 막대 + 줄어드는 원</b>이 떠요. <b>원이 점이 되는 순간 J</b> — 항상 박 위.</li>
+            <li>투사체는 판정선에 박 위에 도착하고, 근접 공격은 몬스터 몸이 무기 범위에 닿는 곳이 접촉점이에요.</li>
+            <li><b>점프로 피할 수 있는 공격</b>(돌진·하단·땅 파동, 노란 ⤒ 표시)은 그 박에 공중이면 피해요.</li>
+            <li><b>등 뒤</b> 공격은 못 막아요. <b>도끼 휘두르는 중</b>에도 패링 불가.</li>
+            <li>근거리 콤보 <b>마지막 타</b>를 쳐내면 반격 기회 1.5박 — 피해 ×<span id="lblCounterMul">2</span>. 박에 맞춰 공격하면 ×<span id="lblBeatMul">1.25</span>.</li>
+          </ol>
+          <div class="grid2">
+            <label>PERFECT (±ms) <input type="number" id="inPerfect" min="5" step="5"></label>
+            <label>GOOD (±ms) <input type="number" id="inGood" min="10" step="5"></label>
+          </div>
+          <label>입력 보정 (ms, +면 늦게 눌러도 정박) <input type="number" id="inInputOffset" step="1"></label>
+          <div class="btnrow"><button id="btnCalib" class="btn ghost">평균 오차로 입력 보정</button></div>
+        </details>
+
+        <details class="card fold" data-fold="weapon">
+          <summary>무기 수치 <button id="btnWeaponReset" class="link-btn" title="이 무기 수치를 기본값으로">기본값으로</button></summary>
+          <div class="weapon-seg wide" id="weaponSeg2"></div>
+          <div id="weaponInfo" class="small"></div>
+          <div id="weaponFields" class="fields"></div>
+        </details>
+
+        <details class="card fold" data-fold="view">
+          <summary>표시</summary>
+          <label class="check"><input type="checkbox" id="chkLane"> 리듬 레인 (테스트 화면 아래)</label>
+          <label class="check"><input type="checkbox" id="chkDebug"> 디버그 (거리 구간·사거리·어그로·패턴 고른 이유)</label>
+          <div class="btnrow"><button id="btnHelp2" class="btn ghost">⌨ 단축키 · 조작법 보기</button></div>
+        </details>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 단축키 도움말 -->
+  <div id="helpModal" class="modal hidden">
+    <div class="box help-box">
+      <div class="help-head"><b>조작법 · 단축키</b><button id="helpClose" class="icon-btn" title="닫기 (Esc)">✕</button></div>
+      <div class="help-cols">
+        <div>
+          <div class="keys-title">편집 (멈춘 상태)</div>
+          <div class="keys">
+            <div><kbd>클릭</kbd> 레인에 노트 추가 · <kbd>드래그</kbd> 이동/길이</div>
+            <div><kbd>Del</kbd> 선택 노트 삭제 <span class="muted">(노트 없으면 패턴)</span> · <kbd>우클릭</kbd> 노트 삭제</div>
+            <div><kbd>Ctrl</kbd>+<kbd>D</kbd> 복제 · <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> 되돌리기/다시</div>
+            <div><kbd>←</kbd><kbd>→</kbd> 선택 노트 한 칸 이동 · <kbd>↑</kbd><kbd>↓</kbd> 근접 공격/투사체 바꾸기</div>
+            <div><kbd>1</kbd>~<kbd>5</kbd> 노트 종류 · <kbd>Esc</kbd> 선택 해제</div>
+            <div><kbd>Q</kbd>/<kbd>E</kbd> 이전/다음 패턴 · <kbd>N</kbd> 새 패턴</div>
+            <div><kbd>Enter</kbd>/<kbd>Space</kbd> 재생 · <kbd>R</kbd> 다시 소환 · <kbd>T</kbd> 탭 템포</div>
+            <div>가운데 손잡이를 끌면 테스트 화면/편집기 크기 조절 · 더블클릭 크게↔작게</div>
+            <div><kbd>Ctrl</kbd>+<kbd>S</kbd> 프로젝트 저장 · <kbd>?</kbd> 이 창</div>
+          </div>
+        </div>
+        <div>
+          <div class="keys-title">전투 (재생 중)</div>
+          <div class="keys">
+            <div><kbd>A</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>S</kbd>+<kbd>Space</kbd> 발판 아래로</div>
+            <div><kbd>J</kbd> 패링 — 원이 점이 될 때 (지속은 누르고, 연속은 연타)</div>
+            <div><kbd>L</kbd>/<kbd>W</kbd>/<kbd>S</kbd> + <kbd>J</kbd> 특수 (잡기 · 상단 · 하단)</div>
+            <div><kbd>U</kbd> 기본 공격 · <kbd>K</kbd> 보조 공격 (정크젯 / 샷건)</div>
+            <div><kbd>1</kbd>~<kbd>4</kbd> 무기 교체 · <kbd>Enter</kbd> 일시정지 · <kbd>Esc</kbd> 정지</div>
+          </div>
+          <div class="keys-title">타임라인 (고정 채보)</div>
+          <div class="keys">
+            <div>위쪽 줄 클릭: 이동 · <kbd>Shift</kbd>+드래그: 반복 구간</div>
+            <div>휠: 스크롤 · <kbd>Ctrl</kbd>+휠: 확대/축소</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="progress" class="modal hidden">
+    <div class="box">
+      <div id="progLabel">분석 중</div>
+      <progress id="progBar" max="1" value="0"></progress>
+    </div>
+  </div>
+
+  <script src="js/fft.js"></script>
+  <script src="js/analyzer.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/project.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/generator.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/moveeditor.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
